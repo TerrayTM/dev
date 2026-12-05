@@ -1,4 +1,5 @@
-from typing import List, Set
+import re
+from typing import List, Optional, Set
 from warnings import warn
 
 from dev.linters.base import BaseLinter
@@ -8,10 +9,16 @@ from dev.linters.utils import (
     validate_character_limit,
 )
 
-_LINTER_PREFIX = "Warning "
-_LINTER_POSTFIX = " - Was not formatted."
-_LINTER_ERROR_PREFIX = "Error "
-_LINTER_ERROR_POSTFIX = " - Failed to compile so was not formatted."
+_LINTER_PROGRAM = "csharpier"
+_UNFORMATTED_PATTERN = re.compile(r"^Error (?P<path>.+) - Was not formatted\.$")
+_SYNTAX_ERROR_PATTERN = re.compile(
+    r"^Error (?P<path>.+) - Was not formatted due to syntax errors\.$"
+)
+
+
+def _match_path(pattern: "re.Pattern[str]", line: str) -> Optional[str]:
+    match = pattern.match(line.rstrip("\r"))
+    return match.group("path") if match is not None else None
 
 
 class CSharpLinter(BaseLinter):
@@ -30,28 +37,21 @@ class CSharpLinter(BaseLinter):
         if line_length != cls.get_width():
             warn("C# linter does not support setting line width.")
 
-        generate_command = (
-            lambda verify, target_files: [
-                get_linter_program("dotnet-csharpier"),
-                "--no-cache",
-                "--fast",
-            ]
-            + (["--check"] if verify else [])
-            + target_files
-        )
-        parse_error = (
-            lambda line: line[len(_LINTER_ERROR_PREFIX) : -len(_LINTER_ERROR_POSTFIX)]
-            if line.startswith(_LINTER_ERROR_PREFIX)
-            else None
-        )
-        parse_formatted = (
-            lambda line: line[len(_LINTER_PREFIX) : -len(_LINTER_POSTFIX)]
-            if line.startswith(_LINTER_PREFIX)
-            else None
-        )
+        program = get_linter_program(_LINTER_PROGRAM)
+
+        def generate_command(verify: bool, target_files: List[str]) -> List[str]:
+            arguments = (
+                ["check"] if verify else ["format", "--no-cache", "--skip-validation"]
+            )
+            return [program, *arguments, *target_files]
 
         return two_phase_lint(
-            files, validate, generate_command, parse_error, parse_formatted
+            files,
+            validate,
+            generate_command,
+            lambda line: _match_path(_SYNTAX_ERROR_PATTERN, line),
+            lambda line: _match_path(_UNFORMATTED_PATTERN, line),
+            formatted_output="stderr",
         )
 
     @staticmethod

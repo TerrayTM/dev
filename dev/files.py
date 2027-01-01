@@ -5,10 +5,10 @@ from functools import partial
 from itertools import chain
 from typing import Any, Callable, List, Optional, Sequence, Set, Tuple
 
-GIT_ALL_FILES = ("git", "ls-files")
-GIT_UNTRACKED_FILES = ("git", "ls-files", "--others", "--exclude-standard")
-GIT_STAGED_FILES = ("git", "diff", "--name-only", "--cached", "--relative")
-GIT_CHANGED_FILES = ("git", "diff", "--name-only", "--relative")
+GIT_ALL_FILES = ("git", "ls-files", "-z")
+GIT_UNTRACKED_FILES = ("git", "ls-files", "-z", "--others", "--exclude-standard")
+GIT_STAGED_FILES = ("git", "diff", "-z", "--name-only", "--cached", "--relative")
+GIT_CHANGED_FILES = ("git", "diff", "-z", "--name-only", "--relative")
 GIT_ROOT_DIRECTORY = ("git", "rev-parse", "--show-toplevel")
 
 
@@ -18,9 +18,9 @@ def _execute_git_commands(*commands: Tuple[str, ...]) -> List[str]:
 
     return list(
         chain.from_iterable(
-            subprocess.check_output(
-                command, encoding="utf-8", stderr=subprocess.DEVNULL
-            ).split("\n")
+            os.fsdecode(
+                subprocess.check_output(command, stderr=subprocess.DEVNULL)
+            ).split("\0" if "-z" in command else "\n")
             for command in commands
         )
     )

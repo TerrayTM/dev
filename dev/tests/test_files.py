@@ -1,4 +1,9 @@
-from unittest import TestCase, main
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, main, skipUnless
 
 from dev.files import (
     build_file_extensions_filter,
@@ -7,7 +12,34 @@ from dev.files import (
     filter_not_unit_test_files,
     filter_python_files,
     filter_unit_test_files,
+    get_changed_repo_files,
+    get_repo_files,
+    get_repo_root_directory,
 )
+
+
+class TestGitFiles(TestCase):
+    @skipUnless(shutil.which("git"), "requires Git")
+    def test_quoted_filenames(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(directory.name)
+        subprocess.run(["git", "init", "--quiet", "--template="], check=True)
+        subprocess.run(["git", "config", "core.quotePath", "true"], check=True)
+
+        paths = [Path("café.py"), Path("plain.py")]
+        for path in paths:
+            path.touch()
+        expected = {str(path.absolute()) for path in paths}
+        self.assertEqual(get_changed_repo_files(), expected)
+        self.assertEqual(get_repo_files(), expected)
+        self.assertEqual(get_repo_files(include_untracked=False), set())
+
+        subprocess.run(["git", "add", "--", *paths], check=True)
+        self.assertEqual(get_changed_repo_files(), expected)
+        self.assertEqual(get_repo_files(include_untracked=False), expected)
+        self.assertEqual(Path(get_repo_root_directory()), Path.cwd())
 
 
 class TestOutput(TestCase):
